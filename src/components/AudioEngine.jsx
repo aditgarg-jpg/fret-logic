@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
+import { autoCorrelate } from '../utils/pitch';
 
-export default function AudioEngine() {
+export default function AudioEngine({ onPitchUpdate }) {
   const [isListening, setIsListening] = useState(false);
   const audioContextRef = useRef(null);
   const analyserRef = useRef(null);
@@ -8,25 +9,19 @@ export default function AudioEngine() {
 
   const startListening = async () => {
     try {
-      // 1. Request microphone access
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      
-      // 2. Create the Audio Context
       audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
       const source = audioContextRef.current.createMediaStreamSource(stream);
       
-      // 3. Create the Analyzer (slices audio into time windows)
       analyserRef.current = audioContextRef.current.createAnalyser();
       analyserRef.current.fftSize = 2048; 
-      
       source.connect(analyserRef.current);
-      setIsListening(true);
       
-      // 4. Start processing the audio frame by frame
+      setIsListening(true);
       processAudio();
     } catch (err) {
-      console.error("Microphone access denied or failed.", err);
-      alert("Please allow microphone access to use this feature.");
+      console.error("Microphone failed.", err);
+      alert("Please allow microphone access.");
     }
   };
 
@@ -35,32 +30,35 @@ export default function AudioEngine() {
     
     const bufferLength = analyserRef.current.fftSize;
     const dataArray = new Float32Array(bufferLength);
-    
-    // Populate array with current audio wave data
     analyserRef.current.getFloatTimeDomainData(dataArray);
     
-    // TODO: Pass dataArray into a pitch detection algorithm (like ML5.js or Pitchy)
-    // console.log("Capturing audio data...", dataArray[0]);
+    const frequency = autoCorrelate(dataArray, audioContextRef.current.sampleRate);
+    onPitchUpdate(frequency);
 
-    // Loop at 60fps
     animationFrameRef.current = requestAnimationFrame(processAudio);
   };
 
   const stopListening = () => {
-    if (audioContextRef.current) {
-      audioContextRef.current.close();
-    }
+    if (audioContextRef.current) audioContextRef.current.close();
     cancelAnimationFrame(animationFrameRef.current);
     setIsListening(false);
+    onPitchUpdate(-1);
   };
 
   return (
-    
-      The Listening Coach
-      Status: {isListening ? "🔴 Listening to your guitar..." : "⚫ Inactive"}
-      
-        {isListening ? "Stop Microphone" : "Enable Microphone"}
-      
-    
+    <div style={{ marginBottom: '20px', padding: '15px', backgroundColor: '#1e293b', color: 'white', borderRadius: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div>
+        <h2 style={{ margin: '0 0 5px 0' }}>Listen Mode</h2>
+        <p style={{ margin: 0, color: isListening ? '#4ade80' : '#94a3b8' }}>
+          {isListening ? "🔴 Active: Play a single note on your guitar" : "⚫ Inactive"}
+        </p>
+      </div>
+      <button 
+        onClick={isListening ? stopListening : startListening}
+        style={{ padding: '10px 20px', backgroundColor: isListening ? '#ef4444' : '#3b82f6', color: 'white', border: 'none', borderRadius: '5px', cursor: 'pointer', fontWeight: 'bold' }}
+      >
+        {isListening ? "Stop Mic" : "Start Mic"}
+      </button>
+    </div>
   );
 }
